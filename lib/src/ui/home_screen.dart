@@ -362,34 +362,86 @@ class _HomeScreenState extends State<HomeScreen> {
       Navigator.push(context, MaterialPageRoute(builder: (_) => ListsScreen(state: state)));
 
   Future<void> _pickList(BuildContext context) async {
-    await showModalBottomSheet(
+    final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final l in state.lists)
-            ListTile(
-              leading: CircleAvatar(
-                  backgroundColor: Color(l.color).withValues(alpha: 0.15), child: Pikto(emoji: l.emoji, size: 24)),
-              title: Text(l.name),
-              trailing: Text('${state.repo.needed(l.id).length}',
-                  style: TextStyle(color: Color(l.color), fontWeight: FontWeight.w700)),
-              selected: l.id == state.currentList?.id,
-              onTap: () {
-                state.selectList(l);
-                Navigator.pop(c);
-              },
+      // Bei vielen Listen darf das Blatt höher werden; die Listen scrollen.
+      isScrollControlled: true,
+      constraints: BoxConstraints(maxWidth: 640, maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+      builder: (_) => _ListPicker(state: state),
+    );
+    if (action == 'manage' && context.mounted) await _openLists(context);
+  }
+}
+
+/// Listenauswahl unter dem Listennamen oben: scrollt bei vielen Listen, zeigt
+/// beim Öffnen die aktuelle Liste, „Listen verwalten“ bleibt unten stehen.
+class _ListPicker extends StatefulWidget {
+  const _ListPicker({required this.state});
+  final AppState state;
+
+  @override
+  State<_ListPicker> createState() => _ListPickerState();
+}
+
+class _ListPickerState extends State<_ListPicker> {
+  final _scroll = ScrollController();
+  final _current = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _current.currentContext;
+      if (c != null && c.mounted) Scrollable.ensureVisible(c, alignment: 0.5);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
+    final currentId = state.currentList?.id;
+    return SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Flexible(
+          child: Scrollbar(
+            controller: _scroll,
+            thumbVisibility: true, // nur sichtbar, wenn es mehr gibt
+            child: SingleChildScrollView(
+              controller: _scroll,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final l in state.lists)
+                  ListTile(
+                    key: l.id == currentId ? _current : null,
+                    leading: CircleAvatar(
+                        backgroundColor: Color(l.color).withValues(alpha: 0.15),
+                        child: Pikto(emoji: l.emoji, size: 24)),
+                    title: Text(l.name),
+                    trailing: Text('${state.repo.needed(l.id).length}',
+                        style: TextStyle(color: Color(l.color), fontWeight: FontWeight.w700)),
+                    selected: l.id == currentId,
+                    onTap: () {
+                      state.selectList(l);
+                      Navigator.pop(context);
+                    },
+                  ),
+              ]),
             ),
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Listen verwalten'),
-            onTap: () {
-              Navigator.pop(c);
-              _openLists(context);
-            },
           ),
-        ]),
-      ),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          leading: const Icon(Icons.edit_outlined),
+          title: const Text('Listen verwalten'),
+          onTap: () => Navigator.pop(context, 'manage'),
+        ),
+      ]),
     );
   }
 }
